@@ -1,5 +1,6 @@
 const express = require('express');
 const axios = require('axios');
+const cors = require('cors');
 const crypto = require('crypto');
 const dotenv = require('dotenv');
 
@@ -13,7 +14,7 @@ const rawBodySaver = (req, res, buf, encoding) => {
     req.rawBody = buf.toString(encoding || 'utf8');
   }
 };
-
+app.use(cors())
 app.use(express.json({ verify: rawBodySaver }));
 app.use(express.urlencoded({ extended: true, verify: rawBodySaver }));
 
