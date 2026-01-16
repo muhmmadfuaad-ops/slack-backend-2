@@ -18,7 +18,21 @@ app.use(cors())
 app.use(express.json({ verify: rawBodySaver }));
 app.use(express.urlencoded({ extended: true, verify: rawBodySaver }));
 
-const workspacesMap = new Map(); // Map<team_id, {team_id, team_name, access_token, is_internal, connected_at}>
+const fs = require('fs');
+const WORKSPACES_FILE = './workspaces.json';
+// Load on startup
+let workspacesMap = new Map();
+if (fs.existsSync(WORKSPACES_FILE)) {
+  const data = JSON.parse(fs.readFileSync(WORKSPACES_FILE, 'utf8'));
+  workspacesMap = new Map(Object.entries(data));
+}
+// Save function (call after any change)
+function saveWorkspaces() {
+  const obj = Object.fromEntries(workspacesMap);
+  fs.writeFileSync(WORKSPACES_FILE, JSON.stringify(obj, null, 2));
+}
+
+// const workspacesMap = new Map(); // Map<team_id, {team_id, team_name, access_token, is_internal, connected_at}>
 const routesArray = [];
 const identityMappingsMap = new Map();
 const forwarded_messagesSet = new Set();
@@ -161,35 +175,37 @@ app.get('/health', (req, res) => {
   res.json({ status: 'ok' });
 });
 
-app.get('/auth/slack', (req, res) => {
-  const state = crypto.randomBytes(16).toString('hex');
-  oauthStatesSet.add(state);
+// app.get('/auth/slack', (req, res) => {
+//   const state = crypto.randomBytes(16).toString('hex');
+//   oauthStatesSet.add(state);
 
-  const authorizeUrl = new URL('https://slack.com/oauth/v2/authorize');
-  authorizeUrl.searchParams.set('client_id', process.env.SLACK_CLIENT_ID);
-  authorizeUrl.searchParams.set('redirect_uri', process.env.REDIRECT_URI);
-  authorizeUrl.searchParams.set(
-    'scope',
-    'chat:write,channels:read,groups:read,team:read,im:history,message.channels'
-  );
-  authorizeUrl.searchParams.set('state', state);
+//   const authorizeUrl = new URL('https://slack.com/oauth/v2/authorize');
+//   authorizeUrl.searchParams.set('client_id', process.env.SLACK_CLIENT_ID);
+//   authorizeUrl.searchParams.set('redirect_uri', process.env.REDIRECT_URI);
+//   authorizeUrl.searchParams.set(
+//     'scope',
+//     'chat:write,channels:read,groups:read,team:read,im:history,message.channels'
+//   );
+//   authorizeUrl.searchParams.set('state', state);
 
-  console.log(`Redirecting to Slack OAuth: ${authorizeUrl.toString()}`);
-  res.redirect(authorizeUrl.toString());
-});
+//   console.log(`Redirecting to Slack OAuth: ${authorizeUrl.toString()}`);
+//   res.redirect(authorizeUrl.toString());
+// });
 
 app.get('/slack/oauth/callback', async (req, res) => {
   const { code, state, error } = req.query;
+  console.log('req.query:', req.query);
+  console.log('oauthStatesSet:', oauthStatesSet)
 
   if (error) {
     console.error(`Slack OAuth returned error: ${error}`);
     return res.status(400).json({ error });
   }
 
-  if (!state || !oauthStatesSet.has(state)) {
-    console.error('Slack OAuth state mismatch or missing.');
-    return res.status(400).json({ error: 'Invalid state' });
-  }
+  // if (!state || !oauthStatesSet.has(state)) {
+  //   console.error('Slack OAuth state mismatch or missing.');
+  //   return res.status(400).json({ error: 'Invalid state' });
+  // }
 
   oauthStatesSet.delete(state);
 
@@ -203,7 +219,7 @@ app.get('/slack/oauth/callback', async (req, res) => {
       client_id: process.env.SLACK_CLIENT_ID,
       client_secret: process.env.SLACK_CLIENT_SECRET,
       code,
-      redirect_uri: process.env.REDIRECT_URI,
+      // redirect_uri removed - not needed for externally-initiated OAuth
     });
 
     const response = await axios.post('https://slack.com/api/oauth.v2.access', body.toString(), {
@@ -225,6 +241,8 @@ app.get('/slack/oauth/callback', async (req, res) => {
       connected_at: new Date().toISOString(),
       authed_user_id: authed_user?.id,
     });
+
+    saveWorkspaces();  // Save AFTER adding to the map
 
     console.log(`Slack workspace connected: ${team.name} (${team.id})`);
     return res.redirect(`http://localhost:5173/dashboard?status=success&team_id=${encodeURIComponent(team.id)}`);
@@ -468,7 +486,7 @@ app.delete('/api/routes/:route_id', (req, res) => {
   return res.status(200).json({ message: 'Route deleted' });
 });
 
-app.post('/api/events', (req, res) => {
+app.post('/slack/events', (req, res) => {
   if (!verifySlackSignature(req)) {
     return res.status(401).json({ error: 'Unauthorized' });
   }
