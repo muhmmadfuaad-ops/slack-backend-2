@@ -227,8 +227,9 @@ app.get('/slack/oauth/callback', async (req, res) => {
     });
 
     const { ok, team, authed_user } = response.data;
+    const access_token = authed_user?.access_token;  // User token (no bot token available)
 
-    if (!ok || !authed_user.access_token || !team?.id) {
+    if (!ok || !access_token || !team?.id) {
       console.error('Slack OAuth exchange failed.', response.data);
       return res.redirect('http://localhost:5173/dashboard?status=error');
     }
@@ -236,7 +237,7 @@ app.get('/slack/oauth/callback', async (req, res) => {
     workspacesMap.set(team.id, {
       team_id: team.id,
       team_name: team.name,
-      access_token: authed_user.access_token,
+      access_token,  // User token (xoxp-) for user-level actions
       is_internal: false,
       connected_at: new Date().toISOString(),
       authed_user_id: authed_user?.id,
